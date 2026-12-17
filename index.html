@@ -2488,6 +2488,7 @@
       let celebrated = false;
       let celebElapsed = 0;
       let celebGlow = 0;
+      const morphDuration = 5.0; // seconds for slow, poetic rose <-> portrait transition
       let viewMode = 'rose'; // 'rose' | 'portrait'
       let portraitMorph = 0.0;
       let targetPortraitMorph = 0.0;
@@ -2540,29 +2541,38 @@
         roseMaterial.uniforms.uTime.value = elapsed;
         bgMat.uniforms.uTime.value = elapsed;
 
+        const isMorphing = Math.abs(targetPortraitMorph - portraitMorph) > 0.0001;
+
         // Gentle auto-rotation in Rose mode; soft front-facing breathing sway in Portrait mode
         if (!isDragging) {
           if (viewMode === 'portrait') {
             const swayTheta = portraitBaseTheta + Math.sin(elapsed * 0.55) * 0.09;
-            targetTheta += (swayTheta - targetTheta) * Math.min(1, dt * 1.4);
+            targetTheta += (swayTheta - targetTheta) * Math.min(1, dt * (isMorphing ? 0.9 : 1.4));
           } else {
             const rotSpeed = progress < 1.0 ? 0.0018 : 0.0024;
             targetTheta += rotSpeed * (dt * 60);
           }
         }
 
-        // Smooth morph between 3D Rose and Her 3D Text Portrait
-        if (Math.abs(targetPortraitMorph - portraitMorph) > 0.0004) {
-          portraitMorph += (targetPortraitMorph - portraitMorph) * Math.min(1, dt * 1.75);
+        // Smooth, unhurried linear morph timeline (shader applies staggered easeInOutCubic)
+        if (isMorphing) {
+          const step = dt / morphDuration;
+          if (portraitMorph < targetPortraitMorph) {
+            portraitMorph = Math.min(targetPortraitMorph, portraitMorph + step);
+          } else {
+            portraitMorph = Math.max(targetPortraitMorph, portraitMorph - step);
+          }
         } else {
           portraitMorph = targetPortraitMorph;
         }
         roseMaterial.uniforms.uPortraitMorph.value = portraitMorph;
 
-        // Smooth camera damping
-        currentTheta += (targetTheta - currentTheta) * 0.075;
-        currentPhi += (targetPhi - currentPhi) * 0.075;
-        currentRadius += (targetRadius - currentRadius) * 0.085;
+        // Smooth camera damping (glides gently during portrait transition, crisp while dragging)
+        const camOrbitDamp = (isMorphing && !isDragging) ? Math.min(1, dt * 1.45) : Math.min(1, dt * 4.5);
+        const camZoomDamp = (isMorphing && !isDragging) ? Math.min(1, dt * 1.6) : Math.min(1, dt * 5.1);
+        currentTheta += (targetTheta - currentTheta) * camOrbitDamp;
+        currentPhi += (targetPhi - currentPhi) * camOrbitDamp;
+        currentRadius += (targetRadius - currentRadius) * camZoomDamp;
 
         camera.position.set(
           lookAtTarget.x + currentRadius * Math.sin(currentPhi) * Math.sin(currentTheta),
